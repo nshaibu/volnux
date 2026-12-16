@@ -8,6 +8,7 @@ from .version import VersionCommand
 from .workflow import WorkflowCommand
 from .manifest import ManifestCommand
 from .triggers import TriggerEngineCommand, TriggerCommand
+from .eventhub import EventHubCommand
 
 __all__ = [
     "InitProjectCommand",
@@ -21,4 +22,5 @@ __all__ = [
     "TriggerEngineCommand",
     "TriggerCommand",
     "ManifestCommand",
+    "EventHubCommand",
 ]
