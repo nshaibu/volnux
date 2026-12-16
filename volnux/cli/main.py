@@ -26,11 +26,19 @@ class VolnuxCLI:
         parser = argparse.ArgumentParser(
             prog=self.prog_name,
             description="Volnux - Modern Workflow Orchestration Framework",
-            epilog=f"Type '{self.prog_name} <command> --help' for help on a specific command.",
+            epilog=(
+                f"Type '{self.prog_name} <command> --help' "
+                "for help on a specific command."
+            ),
+            add_help=False,
         )
 
-        parser.add_argument("--version", action="version", version=f"Volnux {version}")
-
+        parser.add_argument(
+            "--version", action="version", version=f"Volnux {version}"
+        )
+        parser.add_argument(
+            "-h", "--help", action="store_true", dest="show_help"
+        )
         parser.add_argument("command", nargs="?", help="Command to execute")
 
         # Parse known args to get command
@@ -40,11 +48,16 @@ class VolnuxCLI:
             self.print_help()
             return
 
+        if args.show_help:
+            remaining = remaining + ["--help"]
+
         command_name = args.command
         command_class = self.loader.get_by_name(command_name)
 
         if not command_class:
-            sys.stderr.write(self.style.ERROR(f"Unknown command: '{command_name}'\n"))
+            sys.stderr.write(
+                self.style.ERROR(f"Unknown command: '{command_name}'\n")
+            )
             sys.stderr.write(f"Type '{self.prog_name} help' for usage.\n")
             sys.exit(1)
 
@@ -59,18 +72,21 @@ class VolnuxCLI:
 
     def print_help(self) -> None:
         """Print main help message."""
-        print(f"\n{self.style.BOLD('Volnux - Workflow Orchestration Framework')}\n")
+        header = self.style.BOLD(
+            "Volnux - Workflow Orchestration Framework"
+        )
+        print(f"\n{header}\n")
         print("Usage: volnux <command> [options]\n")
         print(f"{self.style.BOLD('Available commands:')}\n")
 
         commands = self.loader.list_all_classes()
         for cmd in commands:
-            # cmd = self.loader.get_by_name(cmd_name)
             help_text = cmd.help if cmd else ""
             print(f"  {cmd.name:<20} {help_text}")
 
         print(
-            f"\nUse 'volnux <command> --help' for more information on a specific command.\n"
+            "\nUse 'volnux <command> --help' for more information "
+            "on a specific command.\n"
         )
 
 
