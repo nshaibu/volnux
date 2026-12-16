@@ -1,5 +1,4 @@
 import argparse
-import asyncio
 import typing
 
 from volnux.exceptions import CommandError
@@ -18,9 +17,9 @@ class SubCommandMixin:
     and invocation for these subcommands. The mixin integrates with
     argparse to delegate argument parsing to subcommand-specific handlers.
 
-    :ivar subcommands: Dictionary that maps subcommand names (str) to their
-                       respective handler classes, which must implement `add_arguments`
-                       and `handle` methods.
+    :ivar subcommands: Dictionary mapping subcommand names (str) to their
+                       handler classes, implementing `add_arguments` and
+                       `handle`.
     :type subcommands: typing.Dict[str, typing.Type[SubCommand]]
     """
 
@@ -54,37 +53,34 @@ class SubCommandMixin:
         # its own top-level arguments if needed.
         super().add_arguments(parser)  # type: ignore[misc]
 
-    def handle(self, *args, **options) -> typing.Optional[str]:
-        """
-        Dispatch to the appropriate sub-subcommand handler, or fall through
-        to `super` if no subcommands are declared.
-        """
-        if not self.subcommands:
-            try:
-                return super().handle(*args, **options)  # type: ignore[misc]
-            except CommandError:
-                raise
-            except Exception as e:
-                raise CommandError(f"Error: {e}")
-
-        subcommand_name: typing.Optional[str] = options.get("subcommand")
-
+    def _resolve_subcommand(
+        self, subcommand_name: typing.Optional[str]
+    ) -> typing.Type["SubCommand"]:
         if not subcommand_name:
-            # Argparse should have caught this but be defensive.
             raise CommandError(
-                f"A subcommand is required. "
+                "A subcommand is required. "
                 f"Available: {', '.join(self.subcommands)}"
             )
-
         subcommand_type = self.subcommands.get(subcommand_name)
         if not subcommand_type:
             raise CommandError(
                 f"Unknown subcommand '{subcommand_name}'. "
                 f"Available: {', '.join(self.subcommands)}"
             )
+        return subcommand_type
 
+    def handle(self, *args, **options) -> typing.Optional[str]:
+        """
+        Dispatch to the appropriate sub-subcommand handler, or fall through
+        to `super` if no subcommands are declared.
+        """
         try:
-            return subcommand_type().handle(options)
+            if not self.subcommands:
+                return super().handle(*args, **options)  # type: ignore[misc]
+            subcommand_type = self._resolve_subcommand(
+                options.get("subcommand")
+            )
+            return subcommand_type().handle(**options)
         except CommandError:
             raise
         except Exception as e:
