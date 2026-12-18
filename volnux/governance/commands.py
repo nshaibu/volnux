@@ -26,6 +26,12 @@ from formax import Attrib, BaseModel, MiniAnnotated
 from volnux.backends.storage_route import StorageRoute
 from volnux.config import VolnuxConfig
 from volnux.governance.events import required_project_id
+from volnux.governance.signing import (
+    SIGNATURE_FIELD,
+    WireSignatureError,
+    sign_payload,
+    verify_payload,
+)
 from volnux.mixins.messaging import MessagingBackendIntegrationMixin
 
 volnux_config = VolnuxConfig.get_instance()
@@ -113,25 +119,48 @@ class GovernanceCommand(MessagingBackendIntegrationMixin, BaseModel):
     def get_state(self) -> Dict[str, Any]:
         """Return serialisable state for the messaging transport.
 
+        When ``VOLNUX_WIRE_SECRET`` is configured, attaches an HMAC-SHA256
+        ``signature`` computed over the canonical JSON payload.
+
         Returns:
             Dictionary of declared command fields suitable for JSON encoding.
         """
-        return self.dump("dict")
+        return sign_payload(self.dump("dict"))
 
     def set_state(self, state: Dict[str, Any]) -> None:
         """Restore command fields from deserialised transport state.
 
-        Unknown keys are ignored so an older engine can still read commands
-        produced by a newer platform.
+        When ``VOLNUX_WIRE_SECRET`` is configured, verifies the HMAC-SHA256
+        ``signature`` before restoring fields and raises ``WireSignatureError``
+        if verification fails. Unknown keys are ignored so an older engine can
+        still read commands produced by a newer platform.
 
         Args:
             state: Mapping decoded from the messaging backend.
+
+        Raises:
+            WireSignatureError: If ``VOLNUX_WIRE_SECRET`` is set and the
+                payload signature is missing or invalid.
         """
+        if not verify_payload(state):
+            raise WireSignatureError(
+                "Invalid or missing HMAC signature on GovernanceCommand"
+            )
+
+        extra_fields: Dict[str, Any] = {}
         for key, value in state.items():
-            if key in ("id", "_backend_class"):
+            if key in ("id", "_backend_class", SIGNATURE_FIELD):
                 continue
             if hasattr(type(self), key):
                 setattr(self, key, value)
+            else:
+                extra_fields[key] = value
+
+        sig = state.get(SIGNATURE_FIELD)
+        if isinstance(sig, str):
+            object.__setattr__(self, "_wire_signature", sig)
+        if extra_fields:
+            object.__setattr__(self, "_wire_extra_fields", extra_fields)
 
         object_id = state.get("id")
         if object_id:
