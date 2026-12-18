@@ -28,12 +28,22 @@ off the engine's hot path: the reporter hands each event to a
 slow or failing transport never blocks a running workflow.
 """
 
+from .commands import (
+    CommandType,
+    GovernanceCommand,
+    new_governance_command,
+    publish_governance_command,
+)
 from .events import EventType, GovernanceEvent
 from .publisher import GovernanceEventPublisher, enqueue_governance_event
 from .reporter import SignalGovernanceReporter, install_governance_reporter
 from .sampling import DEFAULT_CRITICAL, EventSampler
 
 __all__ = [
+    "CommandType",
+    "GovernanceCommand",
+    "new_governance_command",
+    "publish_governance_command",
     "EventType",
     "GovernanceEvent",
     "GovernanceEventPublisher",

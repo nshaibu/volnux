@@ -94,11 +94,14 @@ def _resolve(**kwargs: Any) -> Tuple[Any, Any]:
 
 
 def _task_id(event: Any) -> Optional[str]:
-    """Identify a task/event within a run — prefer its name, fall back to id."""
-    name = getattr(event, "name", None)
-    if name:
-        return _safe_str(name)
-    return _safe_str(getattr(event, "id", None))
+    """Identify a task/event within a run — prefer its name, fall back to id or class name."""
+    if event is None:
+        return None
+    for attr in ("name", "event_name", "task_id", "id"):
+        val = getattr(event, attr, None)
+        if val:
+            return _safe_str(val)
+    return event.__class__.__name__
 
 
 # ---------------------------------------------------------------------------
@@ -165,23 +168,52 @@ def translate_execution(
 ) -> GovernanceEvent:
     """Execution-level signals: correlation only, plus an optional fixed payload."""
     pipeline, context = _resolve(**kwargs)
-    # Copy so the table's payload literal is never shared between events.
+    resolved_type = event_type
+    resolved_payload = dict(payload) if payload else None
+
+    # If the pipeline ended with an unhandled error on its final context,
+    # report EXECUTION_FAILED rather than EXECUTION_COMPLETED.
+    if resolved_type == EventType.EXECUTION_COMPLETED and pipeline is not None:
+        exec_ctx = getattr(pipeline, "execution_context", None)
+        latest = (
+            exec_ctx.get_latest_context()
+            if exec_ctx is not None and hasattr(exec_ctx, "get_latest_context")
+            else exec_ctx
+        )
+        results = getattr(latest, "results", None) or []
+        errors = [r for r in results if getattr(r, "error", False)]
+        if errors:
+            resolved_type = EventType.EXECUTION_FAILED
+            err_msg = str(getattr(errors[0], "content", "") or "Task failed")
+            resolved_payload = {"error": err_msg}
+
     return _event(
-        event_type,
+        resolved_type,
         pipeline=pipeline,
         context=context,
-        payload=dict(payload) if payload else None,
+        payload=resolved_payload,
     )
 
 
 def translate_task(event_type: str, **kwargs: Any) -> GovernanceEvent:
     """Task-level signals: correlation plus the task the signal names."""
     pipeline, context = _resolve(**kwargs)
+    event = kwargs.get("event")
+    resolved_type = event_type
+    payload: Optional[Dict[str, Any]] = None
+    if (
+        resolved_type == EventType.TASK_COMPLETED
+        and event is not None
+        and getattr(event, "exec_status", True) is False
+    ):
+        resolved_type = EventType.TASK_FAILED
+        payload = {"error": str(getattr(event, "exec_result", "") or "Task failed")}
     return _event(
-        event_type,
+        resolved_type,
         pipeline=pipeline,
         context=context,
-        task_id=_task_id(kwargs.get("event")),
+        task_id=_task_id(event),
+        payload=payload,
     )
 
 
@@ -210,7 +242,7 @@ def translate_task_retried(
     backoff: Any = None,
     **_: Any,
 ) -> GovernanceEvent:
-    resolved_task_id = _safe_str(task_id) or _task_id(event)
+    resolved_task_id = _task_id(event) or _safe_str(task_id)
     pipeline, context = _resolve(execution_context=execution_context)
     return _event(
         EventType.TASK_RETRIED,

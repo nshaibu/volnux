@@ -65,9 +65,16 @@ class WorkflowRegistry:
         """Why each source of the last load failed (source name -> message)."""
         return dict(self._load_errors)
 
-    def register(self, workflow_config: "WorkflowConfig"):
-        """Register a workflow configuration."""
-        if workflow_config.name in self._workflows:
+    def register(
+        self, workflow_config: "WorkflowConfig", *, replace: bool = False
+    ) -> None:
+        """Register a workflow configuration.
+
+        Args:
+            workflow_config: Workflow configuration instance to register.
+            replace: When ``True``, replace any existing entry with the same name.
+        """
+        if not replace and workflow_config.name in self._workflows:
             raise ValueError(f"Workflow '{workflow_config.name}' already registered")
         self._workflows[workflow_config.name] = workflow_config
 

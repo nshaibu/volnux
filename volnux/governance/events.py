@@ -25,6 +25,12 @@ from volnux.backends.storage_route import StorageRoute
 from volnux.mixins.messaging import MessagingBackendIntegrationMixin
 from volnux.config import VolnuxConfig
 from volnux.exceptions import ImproperlyConfigured
+from volnux.governance.signing import (
+    SIGNATURE_FIELD,
+    WireSignatureError,
+    sign_payload,
+    verify_payload,
+)
 
 
 volnux_config = VolnuxConfig.get_instance()
@@ -141,8 +147,10 @@ class GovernanceEvent(MessagingBackendIntegrationMixin, BaseModel):
         The store calls this through ``__getstate__`` before writing, and JSON
         encodes the result, so every value here has to be a plain type. Formax's
         ``dump`` gives exactly the declared fields, which is the wire contract.
+        When ``VOLNUX_WIRE_SECRET`` is configured, an HMAC-SHA256 ``signature``
+        is attached to the returned mapping.
         """
-        return self.dump("dict")
+        return sign_payload(self.dump("dict"))
 
     def set_state(self, state: Dict[str, Any]) -> None:
         """Restore from transport state.
@@ -153,12 +161,25 @@ class GovernanceEvent(MessagingBackendIntegrationMixin, BaseModel):
         which is what keeps a round-tripped event validated rather than merely
         populated. Unknown keys are ignored so an older consumer can still read
         events produced by a newer engine.
+
+        Raises:
+            WireSignatureError: If ``VOLNUX_WIRE_SECRET`` is set and the
+                payload signature is missing or invalid.
         """
+        if not verify_payload(state):
+            raise WireSignatureError(
+                "Invalid or missing HMAC signature on GovernanceEvent"
+            )
+
         for key, value in state.items():
-            if key in ("id", "_backend_class"):
+            if key in ("id", "_backend_class", SIGNATURE_FIELD):
                 continue
             if hasattr(type(self), key):
                 setattr(self, key, value)
+
+        sig = state.get(SIGNATURE_FIELD)
+        if isinstance(sig, str):
+            object.__setattr__(self, "_wire_signature", sig)
 
         object_id = state.get("id")
         if object_id:

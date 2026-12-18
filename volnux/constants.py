@@ -6,6 +6,9 @@ PIPELINE_STATE = "_state"
 
 PIPELINE_AST = "_pointy_ast"
 
+#: Reserved workflow param key carrying the platform Execution id for correlation.
+EXECUTION_ID_PARAM = "__execution_id__"
+
 MAX_RETRIES = 5
 MAX_BACKOFF_FACTOR = 0.05
 
