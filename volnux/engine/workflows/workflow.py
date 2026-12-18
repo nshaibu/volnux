@@ -687,9 +687,15 @@ class WorkflowConfig(ABC):
         on_pipeline: typing.Optional[typing.Callable[[typing.Any], None]] = None,
     ) -> Pipeline:
         """Execute a single pipeline run."""
+        from volnux.constants import EXECUTION_ID_PARAM
+
         pipeline_class = self.get_pipeline_class()
+        run_params = dict(params)
+        execution_id = run_params.pop(EXECUTION_ID_PARAM, None)
         try:
-            pipeline = pipeline_class(**params)
+            pipeline = pipeline_class(**run_params)
+            if execution_id:
+                pipeline.change_object_id(str(execution_id))
             if on_pipeline is not None:
                 on_pipeline(pipeline)
             await pipeline.start(force_rerun=True)
